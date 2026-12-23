@@ -12,11 +12,19 @@ That loop IS the agent. Everything else is just tools.
 import ast
 import datetime
 import operator
+import os
 import pathlib
 
 import anthropic
 
-client = anthropic.Anthropic()  # reads your key / sign-in automatically
+# Pick the brain. Set LOCAL_MODEL to use a free AI running on this computer.
+#   LOCAL_MODEL=qwen2.5:3b python tiny-agent/agent.py   -> local AI (Ollama)
+#   python tiny-agent/agent.py                          -> Claude (needs a key)
+LOCAL_MODEL = os.environ.get("LOCAL_MODEL")
+if LOCAL_MODEL:
+    client = anthropic.Anthropic(base_url="http://localhost:11434", api_key="local")
+else:
+    client = anthropic.Anthropic()  # reads your key / sign-in automatically
 NOTES = pathlib.Path("notes.txt")
 MAX_STEPS = 10  # safety stop so it can never loop forever
 
@@ -84,6 +92,25 @@ TOOLS_MENU = [
 
 
 # ---------------------------------------------------------------
+# ONE AI CALL: send the conversation, get the next reply.
+# ---------------------------------------------------------------
+
+def ask_ai(messages):
+    if LOCAL_MODEL:
+        return client.messages.create(
+            model=LOCAL_MODEL, max_tokens=4000, tools=TOOLS_MENU, messages=messages)
+    return client.beta.messages.create(
+        model="claude-opus-5-5",
+        max_tokens=16000,
+        output_config={"effort": "low"},          # quick + cheap for a demo
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",                      # if a request is declined, retry on a backup model
+        tools=TOOLS_MENU,
+        messages=messages,
+    )
+
+
+# ---------------------------------------------------------------
 # THE LOOP: this is the whole agent.
 # ---------------------------------------------------------------
 
@@ -91,16 +118,8 @@ def run_agent(task: str) -> None:
     messages = [{"role": "user", "content": task}]
 
     for step in range(1, MAX_STEPS + 1):
-        print(f"\n🔁 Step {step}: asking Claude...")
-        response = client.beta.messages.create(
-            model="claude-opus-5-5",
-            max_tokens=16000,
-            output_config={"effort": "low"},          # quick + cheap for a demo
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",                      # if a request is declined, retry on a backup model
-            tools=TOOLS_MENU,
-            messages=messages,
-        )
+        print(f"\n🔁 Step {step}: asking {LOCAL_MODEL or 'Claude'}...")
+        response = ask_ai(messages)
         messages.append({"role": "assistant", "content": response.content})
 
         # Claude is finished: print its answer and stop.
@@ -114,7 +133,7 @@ def run_agent(task: str) -> None:
         for block in response.content:
             if block.type != "tool_use":
                 continue
-            print(f"   🛠  Claude wants: {block.name}({block.input})")
+            print(f"   🛠  AI wants: {block.name}({block.input})")
             try:
                 output = TOOL_FUNCTIONS[block.name](**block.input)
                 is_error = False
@@ -133,5 +152,11 @@ def run_agent(task: str) -> None:
 if __name__ == "__main__":
     print("Tiny agent ready. Type a task (or 'quit').")
     print("Try: What's 17.5% of 2,340? Save the answer as a note, then show me my notes.")
-    while (task := input("\n> ").strip()).lower() not in ("quit", "exit", ""):
+    while True:
+        try:
+            task = input("\n> ").strip()
+        except EOFError:  # input ended (e.g. Ctrl+D)
+            break
+        if task.lower() in ("quit", "exit", ""):
+            break
         run_agent(task)

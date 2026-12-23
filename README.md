@@ -37,6 +37,18 @@ python tiny-agent/agent.py
 
 `What's 17.5% of 2,340? Save it as a note, then show my notes.`
 
+## Run it with a free local AI (no key needed)
+
+This builds Ollama, a free AI runner, and downloads a small model (about 2 GB).
+The first build takes about 15 minutes.
+
+```bash
+bash scripts/setup-local-ai.sh
+LOCAL_MODEL=qwen2.5:3b python tiny-agent/agent.py
+```
+
+The same loop works with both brains. Only `ask_ai()` changes.
+
 ## Run the tests (no key needed)
 
 ```bash
